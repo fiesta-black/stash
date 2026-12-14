@@ -3,6 +3,8 @@ package models
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -31,6 +33,9 @@ type Scene struct {
 	OSHash string
 	// transient - checksum of primary file - empty if no files
 	Checksum string
+	// Bounds on the primary file association. Nil means the file boundary.
+	CustomStartTime *float64
+	CustomEndTime   *float64
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -44,6 +49,36 @@ type Scene struct {
 	PerformerIDs RelatedIDs      `json:"performer_ids"`
 	Groups       RelatedGroups   `json:"groups"`
 	StashIDs     RelatedStashIDs `json:"stash_ids"`
+}
+
+func ValidateSceneTimeBounds(start, end *float64, duration float64) error {
+	if !isFinite(duration) || duration <= 0 {
+		return fmt.Errorf("file duration must be greater than zero")
+	}
+
+	effectiveStart := 0.0
+	if start != nil {
+		effectiveStart = *start
+	}
+	effectiveEnd := duration
+	if end != nil {
+		effectiveEnd = *end
+	}
+
+	if !isFinite(effectiveStart) || effectiveStart < 0 {
+		return fmt.Errorf("scene start time must be a non-negative number")
+	}
+	if !isFinite(effectiveEnd) || effectiveEnd > duration {
+		return fmt.Errorf("scene end time must not exceed the file duration")
+	}
+	if effectiveEnd <= effectiveStart {
+		return fmt.Errorf("scene end time must be greater than the start time")
+	}
+	return nil
+}
+
+func isFinite(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func NewScene() Scene {
@@ -85,6 +120,8 @@ type ScenePartial struct {
 	UpdatedAt    OptionalTime
 	ResumeTime   OptionalFloat64
 	PlayDuration OptionalFloat64
+	CustomStartTime OptionalFloat64
+	CustomEndTime   OptionalFloat64
 
 	URLs          *UpdateStrings
 	GalleryIDs    *UpdateIDs
@@ -237,6 +274,8 @@ func (s ScenePartial) UpdateInput(id int) SceneUpdateInput {
 		Movies:         s.GroupIDs.SceneMovieInputs(),
 		TagIds:         s.TagIDs.IDStrings(),
 		StashIds:       stashIDs.ToStashIDInputs(),
+		CustomStartTime: s.CustomStartTime.Ptr(),
+		CustomEndTime:   s.CustomEndTime.Ptr(),
 	}
 
 	return ret

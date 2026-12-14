@@ -270,6 +270,7 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
 
     const started = useRef(false);
     const auto = useRef(false);
+    const continuePastCustomEnd = useRef(false);
     // durable autostart intent: unlike `auto`, this is not consumed by the
     // one-shot play effect, so it survives source failover (e.g. transcode fallback)
     const autostartIntent = useRef(false);
@@ -573,17 +574,36 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
 
       function timeupdate(this: VideoJsPlayer) {
         if (this.paused()) return;
+        const customEndTime =
+          scene.custom_end_time ?? scene.files[0]?.duration ?? 0;
+        if (
+          customEndTime > 0 &&
+          this.currentTime() >= customEndTime &&
+          !continuePastCustomEnd.current
+        ) {
+          this.pause();
+          return;
+        }
         setTime(this.currentTime());
+      }
+
+      function seeking(this: VideoJsPlayer) {
+        const customEndTime =
+          scene.custom_end_time ?? scene.files[0]?.duration ?? 0;
+        continuePastCustomEnd.current =
+          customEndTime > 0 && this.currentTime() > customEndTime;
       }
 
       player.on("playing", playing);
       player.on("pause", pause);
       player.on("timeupdate", timeupdate);
+      player.on("seeking", seeking);
 
       return () => {
         player.off("playing", playing);
         player.off("pause", pause);
         player.off("timeupdate", timeupdate);
+        player.off("seeking", seeking);
         clearTimeout(playingTimer.current);
       };
     }, [getPlayer, interactiveClient, scene]);
@@ -709,6 +729,8 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
       const alwaysStartFromBeginning =
         uiConfig?.alwaysStartFromBeginning ?? false;
       const resumeTime = scene.resume_time ?? 0;
+      const customStartTime = scene.custom_start_time ?? 0;
+      const customEndTime = scene.custom_end_time ?? file.duration;
 
       let startPosition = _initialTimestamp;
       if (
@@ -716,8 +738,12 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
         !alwaysStartFromBeginning &&
         file.duration > resumeTime
       ) {
-        startPosition = resumeTime;
+        startPosition = Math.max(resumeTime, customStartTime);
       }
+      if (!startPosition) {
+        startPosition = customStartTime;
+      }
+      continuePastCustomEnd.current = startPosition > customEndTime;
 
       setTime(startPosition);
 

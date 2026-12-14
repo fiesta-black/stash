@@ -196,8 +196,6 @@ type SceneCreateInput struct {
 	CoverImage *string        `json:"cover_image"`
 	StashIds   []StashIDInput `json:"stash_ids"`
 	// The first id will be assigned as primary.
-	// Files will be reassigned from existing scenes if applicable.
-	// Files must not already be primary for another scene.
 	FileIds      []string       `json:"file_ids"`
 	CustomFields map[string]any `json:"custom_fields,omitempty"`
 }
@@ -229,6 +227,8 @@ type SceneUpdateInput struct {
 	PlayDuration  *float64       `json:"play_duration"`
 	PlayCount     *int           `json:"play_count"`
 	PrimaryFileID *string        `json:"primary_file_id"`
+	CustomStartTime *float64     `json:"custom_start_time"`
+	CustomEndTime   *float64     `json:"custom_end_time"`
 	CustomFields  *CustomFieldsInput
 }
 

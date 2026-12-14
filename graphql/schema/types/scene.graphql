@@ -70,6 +70,10 @@ type Scene {
   o_history: [Time!]!
 
   files: [VideoFile!]!
+  "Custom start boundary in seconds; null means the beginning of the file"
+  custom_start_time: Float
+  "Custom end boundary in seconds; null means the end of the file"
+  custom_end_time: Float
   paths: ScenePathsType! # Resolver
   scene_markers: [SceneMarker!]!
   galleries: [Gallery!]!
@@ -120,8 +124,6 @@ input SceneCreateInput {
 
   """
   The first id will be assigned as primary.
-  Files will be reassigned from existing scenes if applicable.
-  Files must not already be primary for another scene.
   """
   file_ids: [ID!]
 
@@ -165,6 +167,8 @@ input SceneUpdateInput {
     )
 
   primary_file_id: ID
+  custom_start_time: Float
+  custom_end_time: Float
 
   custom_fields: CustomFieldsInput
 }

@@ -68,9 +68,13 @@ func (g PreviewOptions) getStepSizeAndOffset(videoDuration float64) (stepSize fl
 	return
 }
 
-func (g Generator) PreviewVideo(ctx context.Context, input string, videoDuration float64, hash string, options PreviewOptions, fallback bool, useVsync2 bool) error {
+func (g Generator) PreviewVideo(ctx context.Context, input string, videoDuration float64, hash string, options PreviewOptions, fallback bool, useVsync2 bool, startOffset ...float64) error {
 	lockCtx := g.LockManager.ReadLock(ctx, input)
 	defer lockCtx.Cancel()
+	start := 0.0
+	if len(startOffset) > 0 {
+		start = startOffset[0]
+	}
 
 	output := g.ScenePaths.GetVideoPreviewPath(hash)
 	if !g.Overwrite {
@@ -81,7 +85,7 @@ func (g Generator) PreviewVideo(ctx context.Context, input string, videoDuration
 
 	logger.Infof("[generator] generating video preview for %s", input)
 
-	if err := g.generateFile(lockCtx, g.ScenePaths, mp4Pattern, output, g.previewVideo(input, videoDuration, options, fallback, useVsync2)); err != nil {
+	if err := g.generateFile(lockCtx, g.ScenePaths, mp4Pattern, output, g.previewVideo(input, videoDuration, options, fallback, useVsync2, start)); err != nil {
 		return err
 	}
 
@@ -90,10 +94,10 @@ func (g Generator) PreviewVideo(ctx context.Context, input string, videoDuration
 	return nil
 }
 
-func (g *Generator) previewVideo(input string, videoDuration float64, options PreviewOptions, fallback bool, useVsync2 bool) generateFn {
+func (g *Generator) previewVideo(input string, videoDuration float64, options PreviewOptions, fallback bool, useVsync2 bool, startOffset float64) generateFn {
 	// #2496 - generate a single preview video for videos shorter than segments * segment duration
 	if videoDuration < options.SegmentDuration*float64(options.Segments) {
-		return g.previewVideoSingle(input, videoDuration, options, fallback, useVsync2)
+		return g.previewVideoSingle(input, videoDuration, options, fallback, useVsync2, startOffset)
 	}
 
 	return func(lockCtx *fsutil.LockContext, tmpFn string) error {
@@ -121,7 +125,7 @@ func (g *Generator) previewVideo(input string, videoDuration float64, options Pr
 
 			tmpFiles = append(tmpFiles, chunkFile.Name())
 
-			time := offset + (float64(i) * stepSize)
+			time := startOffset + offset + (float64(i) * stepSize)
 
 			chunkOptions := previewChunkOptions{
 				StartTime:  time,
@@ -150,10 +154,10 @@ func (g *Generator) previewVideo(input string, videoDuration float64, options Pr
 	}
 }
 
-func (g *Generator) previewVideoSingle(input string, videoDuration float64, options PreviewOptions, fallback bool, useVsync2 bool) generateFn {
+func (g *Generator) previewVideoSingle(input string, videoDuration float64, options PreviewOptions, fallback bool, useVsync2 bool, startOffset float64) generateFn {
 	return func(lockCtx *fsutil.LockContext, tmpFn string) error {
 		chunkOptions := previewChunkOptions{
-			StartTime:  0,
+			StartTime:  startOffset,
 			Duration:   videoDuration,
 			OutputPath: tmpFn,
 			Audio:      options.Audio,

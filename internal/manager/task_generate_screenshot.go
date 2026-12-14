@@ -46,7 +46,15 @@ func (t *GenerateCoverTask) Start(ctx context.Context) {
 
 	var at float64
 	if t.ScreenshotAt == nil {
-		at = float64(videoFile.Duration) * 0.2
+		startTime := 0.0
+		if t.Scene.CustomStartTime != nil {
+			startTime = *t.Scene.CustomStartTime
+		}
+		endTime := float64(videoFile.Duration)
+		if t.Scene.CustomEndTime != nil {
+			endTime = *t.Scene.CustomEndTime
+		}
+		at = startTime + (endTime-startTime)*0.2
 	} else {
 		at = *t.ScreenshotAt
 	}

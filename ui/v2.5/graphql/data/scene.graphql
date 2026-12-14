@@ -10,6 +10,8 @@ fragment SceneData on Scene {
   rating100
   o_counter
   organized
+  custom_start_time
+  custom_end_time
   interactive
   interactive_speed
   captions {

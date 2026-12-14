@@ -7,6 +7,7 @@ import (
 	"github.com/stashapp/stash/pkg/fsutil"
 	"github.com/stashapp/stash/pkg/logger"
 	"github.com/stashapp/stash/pkg/models"
+	sceneutil "github.com/stashapp/stash/pkg/scene"
 )
 
 type GenerateSpriteTask struct {
@@ -31,7 +32,20 @@ func (t *GenerateSpriteTask) Start(ctx context.Context) {
 		return
 	}
 
-	sceneHash := t.Scene.GetHash(t.fileNamingAlgorithm)
+	startTime := 0.0
+	if t.Scene.CustomStartTime != nil {
+		startTime = *t.Scene.CustomStartTime
+	}
+	endTime := videoFile.VideoStreamDuration
+	if t.Scene.CustomEndTime != nil {
+		endTime = *t.Scene.CustomEndTime
+	}
+	if startTime < 0 || endTime <= startTime || endTime > videoFile.VideoStreamDuration {
+		logger.Errorf("invalid scene time bounds %.3f-%.3f for %s (duration %.3f)", startTime, endTime, t.Scene.Path, videoFile.VideoStreamDuration)
+		return
+	}
+
+	sceneHash := sceneutil.GetSceneGeneratedHash(&t.Scene, t.fileNamingAlgorithm)
 	imagePath := instance.Paths.Scene.GetSpriteImageFilePath(sceneHash)
 	vttPath := instance.Paths.Scene.GetSpriteVttFilePath(sceneHash)
 
@@ -44,7 +58,7 @@ func (t *GenerateSpriteTask) Start(ctx context.Context) {
 		cfg.SpriteInterval = instance.Config.GetSpriteInterval()
 	}
 
-	generator, err := NewSpriteGenerator(*videoFile, sceneHash, imagePath, vttPath, cfg)
+	generator, err := NewSpriteGenerator(*videoFile, sceneHash, imagePath, vttPath, cfg, startTime, endTime)
 
 	if err != nil {
 		logger.Errorf("error creating sprite generator: %s", err.Error())
@@ -69,7 +83,7 @@ func (t GenerateSpriteTask) required() bool {
 		return true
 	}
 
-	sceneHash := t.Scene.GetHash(t.fileNamingAlgorithm)
+	sceneHash := sceneutil.GetSceneGeneratedHash(&t.Scene, t.fileNamingAlgorithm)
 	return !t.doesSpriteExist(sceneHash)
 }
 

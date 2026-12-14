@@ -93,6 +93,8 @@ func (r *sceneRow) fromScene(o models.Scene) {
 type sceneQueryRow struct {
 	sceneRow
 	PrimaryFileID         null.Int    `db:"primary_file_id"`
+	CustomStartTime       null.Float  `db:"custom_start_time"`
+	CustomEndTime         null.Float  `db:"custom_end_time"`
 	PrimaryFileFolderPath zero.String `db:"primary_file_folder_path"`
 	PrimaryFileBasename   zero.String `db:"primary_file_basename"`
 	PrimaryFileOshash     zero.String `db:"primary_file_oshash"`
@@ -113,6 +115,8 @@ func (r *sceneQueryRow) resolve() *models.Scene {
 		StudioID:       nullIntPtr(r.StudioID),
 
 		PrimaryFileID: nullIntFileIDPtr(r.PrimaryFileID),
+		CustomStartTime: nullFloatPtr(r.CustomStartTime),
+		CustomEndTime:   nullFloatPtr(r.CustomEndTime),
 		OSHash:        r.PrimaryFileOshash.String,
 		Checksum:      r.PrimaryFileChecksum.String,
 
@@ -277,6 +281,8 @@ func (qb *SceneStore) selectDataset() *goqu.SelectDataset {
 	).Select(
 		qb.table().All(),
 		scenesFilesJoinTable.Col(fileIDColumn).As("primary_file_id"),
+		scenesFilesJoinTable.Col("start_time").As("custom_start_time"),
+		scenesFilesJoinTable.Col("end_time").As("custom_end_time"),
 		folders.Col("path").As("primary_file_folder_path"),
 		files.Col("basename").As("primary_file_basename"),
 		checksum.Col("fingerprint").As("primary_file_checksum"),
@@ -347,6 +353,37 @@ func (qb *SceneStore) Create(ctx context.Context, newObject *models.Scene, fileI
 }
 
 func (qb *SceneStore) UpdatePartial(ctx context.Context, id int, partial models.ScenePartial) (*models.Scene, error) {
+	if partial.CustomStartTime.Set || partial.CustomEndTime.Set {
+		var current struct {
+			Duration float64    `db:"duration"`
+			StartTime null.Float `db:"start_time"`
+			EndTime   null.Float `db:"end_time"`
+		}
+		query := dialect.From(scenesFilesJoinTable).
+			Join(videoFileTableMgr.table, goqu.On(videoFileTableMgr.table.Col(fileIDColumn).Eq(scenesFilesJoinTable.Col(fileIDColumn)))).
+			Select(videoFileTableMgr.table.Col("duration"), scenesFilesJoinTable.Col("start_time"), scenesFilesJoinTable.Col("end_time")).
+			Where(scenesFilesJoinTable.Col(sceneIDColumn).Eq(id), scenesFilesJoinTable.Col("primary").Eq(1))
+		queryString, args, err := query.ToSQL()
+		if err != nil {
+			return nil, err
+		}
+		if err := qb.repository.queryStruct(ctx, queryString, args, &current); err != nil {
+			return nil, fmt.Errorf("loading primary file duration for scene time bounds: %w", err)
+		}
+
+		start := nullFloatPtr(current.StartTime)
+		end := nullFloatPtr(current.EndTime)
+		if partial.CustomStartTime.Set {
+			start = partial.CustomStartTime.Ptr()
+		}
+		if partial.CustomEndTime.Set {
+			end = partial.CustomEndTime.Ptr()
+		}
+		if err := models.ValidateSceneTimeBounds(start, end, current.Duration); err != nil {
+			return nil, err
+		}
+	}
+
 	r := sceneRowRecord{
 		updateRecord{
 			Record: make(exp.Record),
@@ -394,6 +431,28 @@ func (qb *SceneStore) UpdatePartial(ctx context.Context, id int, partial models.
 	if partial.PrimaryFileID != nil {
 		if err := scenesFilesTableMgr.setPrimary(ctx, id, *partial.PrimaryFileID); err != nil {
 			return nil, err
+		}
+	}
+	if partial.CustomStartTime.Set || partial.CustomEndTime.Set {
+		record := goqu.Record{}
+		if partial.CustomStartTime.Set {
+			if partial.CustomStartTime.Null {
+				record["start_time"] = nil
+			} else {
+				record["start_time"] = partial.CustomStartTime.Value
+			}
+		}
+		if partial.CustomEndTime.Set {
+			if partial.CustomEndTime.Null {
+				record["end_time"] = nil
+			} else {
+				record["end_time"] = partial.CustomEndTime.Value
+			}
+		}
+		update := dialect.Update(scenesFilesJoinTable).Prepared(true).Set(record).
+			Where(scenesFilesJoinTable.Col(sceneIDColumn).Eq(id), scenesFilesJoinTable.Col("primary").Eq(1))
+		if _, err := exec(ctx, update); err != nil {
+			return nil, fmt.Errorf("updating scene file time bounds: %w", err)
 		}
 	}
 
@@ -1429,11 +1488,6 @@ func (qb *SceneStore) destroyCover(ctx context.Context, sceneID int) error {
 }
 
 func (qb *SceneStore) AssignFiles(ctx context.Context, sceneID int, fileIDs []models.FileID) error {
-	// assuming a file can only be assigned to a single scene
-	if err := scenesFilesTableMgr.destroyJoins(ctx, fileIDs); err != nil {
-		return err
-	}
-
 	// assign primary only if destination has no files
 	existingFileIDs, err := sceneRepository.files.get(ctx, sceneID)
 	if err != nil {

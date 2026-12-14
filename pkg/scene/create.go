@@ -41,11 +41,33 @@ func (s *Service) Create(ctx context.Context, input models.CreateSceneInput) (*m
 		}
 	}
 
+	if input.Scene.CustomStartTime != nil || input.Scene.CustomEndTime != nil {
+		if len(input.FileIDs) == 0 {
+			return nil, fmt.Errorf("custom scene time bounds require an associated video file")
+		}
+		files, err := s.File.Find(ctx, input.FileIDs[0])
+		if err != nil {
+			return nil, err
+		}
+		videoFile, ok := files[0].(*models.VideoFile)
+		if !ok {
+			return nil, fmt.Errorf("scene primary file is not a video file")
+		}
+		if err := models.ValidateSceneTimeBounds(input.Scene.CustomStartTime, input.Scene.CustomEndTime, videoFile.Duration); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(input.FileIDs) > 0 {
 		// assign the primary to the first
-		if _, err := s.Repository.UpdatePartial(ctx, newScene.ID, models.ScenePartial{
+		partial := models.ScenePartial{
 			PrimaryFileID: &input.FileIDs[0],
-		}); err != nil {
+		}
+		if input.Scene.CustomStartTime != nil || input.Scene.CustomEndTime != nil {
+			partial.CustomStartTime = models.NewOptionalFloat64Ptr(input.Scene.CustomStartTime)
+			partial.CustomEndTime = models.NewOptionalFloat64Ptr(input.Scene.CustomEndTime)
+		}
+		if _, err := s.Repository.UpdatePartial(ctx, newScene.ID, partial); err != nil {
 			return nil, fmt.Errorf("setting primary file on new scene: %w", err)
 		}
 	}

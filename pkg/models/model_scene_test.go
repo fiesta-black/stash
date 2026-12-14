@@ -1,9 +1,45 @@
 package models
 
 import (
+	"math"
 	"reflect"
 	"testing"
 )
+
+func TestValidateSceneTimeBounds(t *testing.T) {
+	float64Pointer := func(value float64) *float64 {
+		return &value
+	}
+
+	tests := []struct {
+		name     string
+		start    *float64
+		end      *float64
+		duration float64
+		wantErr  bool
+	}{
+		{name: "default file bounds", duration: 100},
+		{name: "custom start", start: float64Pointer(10), duration: 100},
+		{name: "custom end at file end", end: float64Pointer(100), duration: 100},
+		{name: "custom interval", start: float64Pointer(10), end: float64Pointer(90), duration: 100},
+		{name: "negative start", start: float64Pointer(-1), duration: 100, wantErr: true},
+		{name: "end past file", end: float64Pointer(101), duration: 100, wantErr: true},
+		{name: "empty interval", start: float64Pointer(10), end: float64Pointer(10), duration: 100, wantErr: true},
+		{name: "reversed interval", start: float64Pointer(20), end: float64Pointer(10), duration: 100, wantErr: true},
+		{name: "non-finite start", start: float64Pointer(math.NaN()), duration: 100, wantErr: true},
+		{name: "non-finite end", end: float64Pointer(math.Inf(1)), duration: 100, wantErr: true},
+		{name: "invalid duration", duration: 0, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateSceneTimeBounds(tt.start, tt.end, tt.duration)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ValidateSceneTimeBounds() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
 
 func TestScenePartial_UpdateInput(t *testing.T) {
 	const (

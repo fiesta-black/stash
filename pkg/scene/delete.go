@@ -24,6 +24,7 @@ type FileDeleter struct {
 // Generated files bypass trash and are permanently deleted since they can be regenerated.
 func (d *FileDeleter) MarkGeneratedFiles(scene *models.Scene) error {
 	sceneHash := scene.GetHash(d.FileNamingAlgo)
+	generatedHash := GetSceneGeneratedHash(scene, d.FileNamingAlgo)
 
 	if sceneHash == "" {
 		return nil
@@ -40,13 +41,13 @@ func (d *FileDeleter) MarkGeneratedFiles(scene *models.Scene) error {
 
 	var files []string
 
-	streamPreviewPath := d.Paths.Scene.GetVideoPreviewPath(sceneHash)
+	streamPreviewPath := d.Paths.Scene.GetVideoPreviewPath(generatedHash)
 	exists, _ = fsutil.FileExists(streamPreviewPath)
 	if exists {
 		files = append(files, streamPreviewPath)
 	}
 
-	streamPreviewImagePath := d.Paths.Scene.GetWebpPreviewPath(sceneHash)
+	streamPreviewImagePath := d.Paths.Scene.GetWebpPreviewPath(generatedHash)
 	exists, _ = fsutil.FileExists(streamPreviewImagePath)
 	if exists {
 		files = append(files, streamPreviewImagePath)
@@ -58,13 +59,13 @@ func (d *FileDeleter) MarkGeneratedFiles(scene *models.Scene) error {
 		files = append(files, transcodePath)
 	}
 
-	spritePath := d.Paths.Scene.GetSpriteImageFilePath(sceneHash)
+	spritePath := d.Paths.Scene.GetSpriteImageFilePath(generatedHash)
 	exists, _ = fsutil.FileExists(spritePath)
 	if exists {
 		files = append(files, spritePath)
 	}
 
-	vttPath := d.Paths.Scene.GetSpriteVttFilePath(sceneHash)
+	vttPath := d.Paths.Scene.GetSpriteVttFilePath(generatedHash)
 	exists, _ = fsutil.FileExists(vttPath)
 	if exists {
 		files = append(files, vttPath)

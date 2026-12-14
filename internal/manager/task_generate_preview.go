@@ -7,6 +7,7 @@ import (
 	"github.com/stashapp/stash/pkg/fsutil"
 	"github.com/stashapp/stash/pkg/logger"
 	"github.com/stashapp/stash/pkg/models"
+	sceneutil "github.com/stashapp/stash/pkg/scene"
 	"github.com/stashapp/stash/pkg/scene/generate"
 )
 
@@ -31,7 +32,7 @@ func (t *GeneratePreviewTask) GetDescription() string {
 }
 
 func (t *GeneratePreviewTask) Start(ctx context.Context) {
-	videoChecksum := t.Scene.GetHash(t.fileNamingAlgorithm)
+	videoChecksum := sceneutil.GetSceneGeneratedHash(&t.Scene, t.fileNamingAlgorithm)
 
 	if t.videoPreviewRequired() {
 		ffprobe := instance.FFProbe
@@ -41,7 +42,19 @@ func (t *GeneratePreviewTask) Start(ctx context.Context) {
 			return
 		}
 
-		if err := t.generateVideo(videoChecksum, videoFile.VideoStreamDuration, videoFile.FrameRate); err != nil {
+		startTime := 0.0
+		if t.Scene.CustomStartTime != nil {
+			startTime = *t.Scene.CustomStartTime
+		}
+		endTime := videoFile.VideoStreamDuration
+		if t.Scene.CustomEndTime != nil {
+			endTime = *t.Scene.CustomEndTime
+		}
+		if startTime < 0 || endTime <= startTime || endTime > videoFile.VideoStreamDuration {
+			logger.Errorf("invalid scene time bounds %.3f-%.3f for %s (duration %.3f)", startTime, endTime, t.Scene.Path, videoFile.VideoStreamDuration)
+			return
+		}
+		if err := t.generateVideo(videoChecksum, endTime-startTime, videoFile.FrameRate, startTime); err != nil {
 			logger.Errorf("error generating preview: %v", err)
 			logErrorOutput(err)
 			return
@@ -56,7 +69,7 @@ func (t *GeneratePreviewTask) Start(ctx context.Context) {
 	}
 }
 
-func (t *GeneratePreviewTask) generateVideo(videoChecksum string, videoDuration float64, videoFrameRate float64) error {
+func (t *GeneratePreviewTask) generateVideo(videoChecksum string, videoDuration float64, videoFrameRate float64, startTime float64) error {
 	videoFilename := t.Scene.Path
 	useVsync2 := false
 
@@ -65,9 +78,9 @@ func (t *GeneratePreviewTask) generateVideo(videoChecksum string, videoDuration 
 		useVsync2 = true
 	}
 
-	if err := t.generator.PreviewVideo(context.TODO(), videoFilename, videoDuration, videoChecksum, t.Options, false, useVsync2); err != nil {
+	if err := t.generator.PreviewVideo(context.TODO(), videoFilename, videoDuration, videoChecksum, t.Options, false, useVsync2, startTime); err != nil {
 		logger.Warnf("[generator] failed generating scene preview, trying fallback")
-		if err := t.generator.PreviewVideo(context.TODO(), videoFilename, videoDuration, videoChecksum, t.Options, true, useVsync2); err != nil {
+		if err := t.generator.PreviewVideo(context.TODO(), videoFilename, videoDuration, videoChecksum, t.Options, true, useVsync2, startTime); err != nil {
 			return err
 		}
 	}
@@ -97,7 +110,7 @@ func (t *GeneratePreviewTask) videoPreviewRequired() bool {
 		return true
 	}
 
-	sceneChecksum := t.Scene.GetHash(t.fileNamingAlgorithm)
+	sceneChecksum := sceneutil.GetSceneGeneratedHash(&t.Scene, t.fileNamingAlgorithm)
 	if sceneChecksum == "" {
 		return false
 	}
@@ -123,7 +136,7 @@ func (t *GeneratePreviewTask) imagePreviewRequired() bool {
 		return true
 	}
 
-	sceneChecksum := t.Scene.GetHash(t.fileNamingAlgorithm)
+	sceneChecksum := sceneutil.GetSceneGeneratedHash(&t.Scene, t.fileNamingAlgorithm)
 	if sceneChecksum == "" {
 		return false
 	}

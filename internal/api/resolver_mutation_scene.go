@@ -202,6 +202,8 @@ func scenePartialFromInput(input models.SceneUpdateInput, translator changesetTr
 	}
 
 	updatedScene.PlayDuration = translator.optionalFloat64(input.PlayDuration, "play_duration")
+	updatedScene.CustomStartTime = translator.optionalFloat64(input.CustomStartTime, "custom_start_time")
+	updatedScene.CustomEndTime = translator.optionalFloat64(input.CustomEndTime, "custom_end_time")
 	updatedScene.Organized = translator.optionalBool(input.Organized, "organized")
 	updatedScene.StashIDs = translator.updateStashIDs(input.StashIds, "stash_ids")
 
@@ -296,6 +298,36 @@ func (r *mutationResolver) sceneUpdate(ctx context.Context, input models.SceneUp
 		// after commit
 		if err := originalScene.LoadFiles(ctx, r.repository.Scene); err != nil {
 			return nil, err
+		}
+
+		if updatedScene.CustomStartTime.Set || updatedScene.CustomEndTime.Set {
+			if err := originalScene.LoadFiles(ctx, r.repository.Scene); err != nil {
+				return nil, err
+			}
+			files := originalScene.Files.List()
+			if len(files) == 0 {
+				return nil, errors.New("custom scene time bounds require an associated video file")
+			}
+			primary := files[0]
+			if originalScene.PrimaryFileID != nil {
+				for _, file := range files {
+					if file.ID == *originalScene.PrimaryFileID {
+						primary = file
+						break
+					}
+				}
+			}
+			start := originalScene.CustomStartTime
+			end := originalScene.CustomEndTime
+			if updatedScene.CustomStartTime.Set {
+				start = updatedScene.CustomStartTime.Ptr()
+			}
+			if updatedScene.CustomEndTime.Set {
+				end = updatedScene.CustomEndTime.Ptr()
+			}
+			if err := models.ValidateSceneTimeBounds(start, end, primary.Duration); err != nil {
+				return nil, err
+			}
 		}
 
 		// ensure that new primary file is associated with scene

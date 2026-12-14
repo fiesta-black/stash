@@ -88,6 +88,7 @@ export const SceneEditPanel: React.FC<IProps> = ({
 }) => {
   const intl = useIntl();
   const Toast = useToast();
+  const fileDuration = scene.files?.[0]?.duration ?? 0;
 
   const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [performers, setPerformers] = useState<Performer[]>([]);
@@ -169,8 +170,37 @@ export const SceneEditPanel: React.FC<IProps> = ({
     tag_ids: yup.array(yup.string().required()).defined(),
     stash_ids: yup.mixed<GQL.StashIdInput[]>().defined(),
     details: yup.string().ensure(),
+    custom_start_time: yup
+      .number()
+      .nullable()
+      .min(0, intl.formatMessage({ id: "scene_time_must_be_non_negative" })),
+    custom_end_time: yup
+      .number()
+      .nullable()
+      .min(0, intl.formatMessage({ id: "scene_time_must_be_non_negative" })),
     cover_image: yup.string().nullable().optional(),
     custom_fields: yup.object().required().defined(),
+  }).test("valid-scene-time-bounds", function (values) {
+    if (!values || fileDuration <= 0) return true;
+    const start = values.custom_start_time ?? 0;
+    const end = values.custom_end_time ?? fileDuration;
+    if (end > fileDuration) {
+      return this.createError({
+        path: "custom_end_time",
+        message: intl.formatMessage({
+          id: "scene_end_time_exceeds_file_duration",
+        }),
+      });
+    }
+    if (end <= start) {
+      return this.createError({
+        path: "custom_end_time",
+        message: intl.formatMessage({
+          id: "scene_end_time_must_follow_start",
+        }),
+      });
+    }
+    return true;
   });
 
   const initialValues = useMemo(
@@ -190,6 +220,8 @@ export const SceneEditPanel: React.FC<IProps> = ({
       tag_ids: (scene.tags ?? []).map((t) => t.id),
       stash_ids: getStashIDs(scene.stash_ids),
       details: scene.details ?? "",
+      custom_start_time: scene.custom_start_time ?? null,
+      custom_end_time: scene.custom_end_time ?? null,
       cover_image: initialCoverImage,
       custom_fields: cloneDeep(scene.custom_fields ?? {}),
     }),
@@ -906,6 +938,58 @@ export const SceneEditPanel: React.FC<IProps> = ({
               >
                 <Icon icon={faPlus} />
               </Button>
+            )}
+            {!isNew && scene.files && scene.files.length > 0 && (
+              <>
+                <Form.Group controlId="custom_start_time">
+                  <Form.Label>
+                    <FormattedMessage id="custom_start_time" />
+                  </Form.Label>
+                  <Form.Control
+                    type="number"
+                    min="0"
+                    max={fileDuration || undefined}
+                    step="0.1"
+                    value={formik.values.custom_start_time ?? ""}
+                    onChange={(event) =>
+                      formik.setFieldValue(
+                        "custom_start_time",
+                        event.currentTarget.value === ""
+                          ? null
+                          : Number(event.currentTarget.value)
+                      )
+                    }
+                    isInvalid={!!formik.errors.custom_start_time}
+                  />
+                  <Form.Control.Feedback type="invalid">
+                    {formik.errors.custom_start_time}
+                  </Form.Control.Feedback>
+                </Form.Group>
+                <Form.Group controlId="custom_end_time">
+                  <Form.Label>
+                    <FormattedMessage id="custom_end_time" />
+                  </Form.Label>
+                  <Form.Control
+                    type="number"
+                    min="0"
+                    max={fileDuration || undefined}
+                    step="0.1"
+                    value={formik.values.custom_end_time ?? ""}
+                    onChange={(event) =>
+                      formik.setFieldValue(
+                        "custom_end_time",
+                        event.currentTarget.value === ""
+                          ? null
+                          : Number(event.currentTarget.value)
+                      )
+                    }
+                    isInvalid={!!formik.errors.custom_end_time}
+                  />
+                  <Form.Control.Feedback type="invalid">
+                    {formik.errors.custom_end_time}
+                  </Form.Control.Feedback>
+                </Form.Group>
+              </>
             )}
           </Col>
           <Col lg={5} xl={12}>

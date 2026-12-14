@@ -100,13 +100,17 @@ func GetSpriteGridSize(imageCount int) int {
 	return int(math.Ceil(math.Sqrt(float64(imageCount))))
 }
 
-func (g Generator) SpriteVTT(ctx context.Context, output string, spritePath string, stepSize float64, spriteChunks int) error {
+func (g Generator) SpriteVTT(ctx context.Context, output string, spritePath string, stepSize float64, spriteChunks int, offset ...float64) error {
 	lockCtx := g.LockManager.ReadLock(ctx, spritePath)
 	defer lockCtx.Cancel()
-	return g.generateFile(lockCtx, g.ScenePaths, vttPattern, output, g.spriteVTT(spritePath, stepSize, spriteChunks))
+	startOffset := 0.0
+	if len(offset) > 0 {
+		startOffset = offset[0]
+	}
+	return g.generateFile(lockCtx, g.ScenePaths, vttPattern, output, g.spriteVTT(spritePath, stepSize, spriteChunks, startOffset))
 }
 
-func (g Generator) spriteVTT(spritePath string, stepSize float64, spriteChunks int) generateFn {
+func (g Generator) spriteVTT(spritePath string, stepSize float64, spriteChunks int, offset float64) generateFn {
 	return func(lockCtx *fsutil.LockContext, tmpFn string) error {
 		spriteImage, err := os.Open(spritePath)
 		if err != nil {
@@ -127,8 +131,8 @@ func (g Generator) spriteVTT(spritePath string, stepSize float64, spriteChunks i
 		for index := 0; index < spriteChunks; index++ {
 			x := width * (index % gridSize)
 			y := height * int(math.Floor(float64(index)/float64(gridSize)))
-			startTime := utils.GetVTTTime(float64(index) * stepSize)
-			endTime := utils.GetVTTTime(float64(index+1) * stepSize)
+			startTime := utils.GetVTTTime(offset + float64(index)*stepSize)
+			endTime := utils.GetVTTTime(offset + float64(index+1)*stepSize)
 			vttLines = append(vttLines, startTime+" --> "+endTime)
 			vttLines = append(vttLines, fmt.Sprintf("%s#xywh=%d,%d,%d,%d", spriteImageName, x, y, width, height))
 			vttLines = append(vttLines, "")

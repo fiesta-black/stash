@@ -23,6 +23,8 @@ type SpriteGenerator struct {
 	VTTOutputPath   string
 	Config          SpriteGeneratorConfig
 	SlowSeek        bool // use alternate seek function, very slow!
+	StartTime       float64
+	Duration        float64
 
 	Overwrite bool
 
@@ -75,7 +77,7 @@ var DefaultSpriteGeneratorConfig = SpriteGeneratorConfig{
 
 // NewSpriteGenerator creates a new SpriteGenerator for the given video file and configuration
 // It calculates the appropriate sprite interval and count based on the video duration and the provided configuration
-func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageOutputPath string, vttOutputPath string, config SpriteGeneratorConfig) (*SpriteGenerator, error) {
+func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageOutputPath string, vttOutputPath string, config SpriteGeneratorConfig, segment ...float64) (*SpriteGenerator, error) {
 	exists, err := fsutil.FileExists(videoFile.Path)
 	if !exists {
 		return nil, err
@@ -86,8 +88,22 @@ func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageO
 		return nil, errors.New(s)
 	}
 
-	config.SpriteInterval = calculateSpriteInterval(videoFile, config)
-	chunkCount := int(math.Ceil(videoFile.VideoStreamDuration / config.SpriteInterval))
+	startTime := 0.0
+	duration := videoFile.VideoStreamDuration
+	if len(segment) > 0 {
+		startTime = segment[0]
+	}
+	if len(segment) > 1 {
+		duration = segment[1] - startTime
+	}
+	if startTime < 0 || duration <= 0 || startTime+duration > videoFile.VideoStreamDuration {
+		return nil, fmt.Errorf("invalid sprite segment %.3f-%.3f for duration %.3f", startTime, startTime+duration, videoFile.VideoStreamDuration)
+	}
+
+	segmentVideoFile := videoFile
+	segmentVideoFile.VideoStreamDuration = duration
+	config.SpriteInterval = calculateSpriteInterval(segmentVideoFile, config)
+	chunkCount := int(math.Ceil(duration / config.SpriteInterval))
 
 	// adjust the chunk count to the next highest perfect square, to ensure the sprite image
 	// is completely filled (no empty space in the grid) and the grid is as square as possible (minimizing the number of rows/columns)
@@ -106,7 +122,8 @@ func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageO
 	slowSeek := false
 
 	// For files with small duration / low frame count  try to seek using frame number intead of seconds
-	if videoFile.VideoStreamDuration < 5 || (0 < videoFile.FrameCount && videoFile.FrameCount <= int64(chunkCount)) { // some files can have FrameCount == 0, only use SlowSeek  if duration < 5
+	segmentFrameCount := int64(math.Ceil(duration * videoFile.FrameRate))
+	if duration < 5 || (segmentFrameCount > 0 && segmentFrameCount <= int64(chunkCount)) { // some files can have FrameCount == 0, only use SlowSeek  if duration < 5
 		if videoFile.VideoStreamDuration <= 0 {
 			s := fmt.Sprintf("video %s: duration(%.3f)/frame count(%d) invalid, skipping sprite creation", videoFile.Path, videoFile.VideoStreamDuration, videoFile.FrameCount)
 			return nil, errors.New(s)
@@ -132,6 +149,8 @@ func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageO
 	if err := generator.configure(); err != nil {
 		return nil, err
 	}
+	generator.NumberOfFrames = int(math.Ceil(duration * generator.FrameRate))
+	generator.NthFrame = generator.NumberOfFrames / generator.ChunkCount
 
 	return &SpriteGenerator{
 		Info:            generator,
@@ -140,6 +159,8 @@ func NewSpriteGenerator(videoFile ffmpeg.VideoFile, videoChecksum string, imageO
 		VTTOutputPath:   vttOutputPath,
 		Config:          config,
 		SlowSeek:        slowSeek,
+		StartTime:       startTime,
+		Duration:        duration,
 		g: &generate.Generator{
 			Encoder:      instance.FFMpeg,
 			FFMpegConfig: instance.Config,
@@ -205,10 +226,10 @@ func (g *SpriteGenerator) generateSpriteImage() error {
 	if !g.SlowSeek {
 		logger.Infof("[generator] generating sprite image for %s", g.Info.VideoFile.Path)
 		// generate `ChunkCount` thumbnails
-		stepSize := g.Info.VideoFile.VideoStreamDuration / float64(g.Info.ChunkCount)
+		stepSize := g.Duration / float64(g.Info.ChunkCount)
 
 		for i := 0; i < g.Info.ChunkCount; i++ {
-			time := float64(i) * stepSize
+			time := g.StartTime + float64(i)*stepSize
 			img, err := g.g.SpriteScreenshot(context.TODO(), g.Info.VideoFile.Path, time, g.Config.SpriteSize, isPortrait)
 			if err != nil {
 				return err
@@ -218,11 +239,12 @@ func (g *SpriteGenerator) generateSpriteImage() error {
 	} else {
 		logger.Infof("[generator] generating sprite image for %s (%d frames)", g.Info.VideoFile.Path, g.Info.VideoFile.FrameCount)
 
-		stepFrame := float64(g.Info.VideoFile.FrameCount-1) / float64(g.Info.ChunkCount)
+		stepFrame := g.Duration * g.Info.FrameRate / float64(g.Info.ChunkCount)
+		startFrame := g.StartTime * g.Info.FrameRate
 
 		for i := 0; i < g.Info.ChunkCount; i++ {
 			// generate exactly `ChunkCount` thumbnails, using duplicate frames if needed
-			frame := math.Round(float64(i) * stepFrame)
+			frame := math.Round(startFrame + float64(i)*stepFrame)
 			if frame >= math.MaxInt || frame <= math.MinInt {
 				return errors.New("invalid frame number conversion")
 			}
@@ -251,15 +273,14 @@ func (g *SpriteGenerator) generateSpriteVTT() error {
 
 	var stepSize float64
 	if !g.SlowSeek {
-		stepSize = float64(g.Info.NthFrame) / g.Info.FrameRate
+		stepSize = g.Duration / float64(g.Info.ChunkCount)
 	} else {
 		// for files with a low framecount (<ChunkCount) g.Info.NthFrame can be zero
 		// so recalculate from scratch
-		stepSize = float64(g.Info.VideoFile.FrameCount-1) / float64(g.Info.ChunkCount)
-		stepSize /= g.Info.FrameRate
+		stepSize = g.Duration / float64(g.Info.ChunkCount)
 	}
 
-	return g.g.SpriteVTT(context.TODO(), g.VTTOutputPath, g.ImageOutputPath, stepSize, g.Info.ChunkCount)
+	return g.g.SpriteVTT(context.TODO(), g.VTTOutputPath, g.ImageOutputPath, stepSize, g.Info.ChunkCount, g.StartTime)
 }
 
 func (g *SpriteGenerator) imageExists() bool {

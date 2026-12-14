@@ -966,6 +966,8 @@
   },
   "country": "Country",
   "cover_image": "Cover Image",
+  "custom_end_time": "Custom end time (seconds; leave blank to use the file end)",
+  "custom_start_time": "Custom start time (seconds; leave blank to use the file start)",
   "created_at": "Created At",
   "criterion": {
     "greater_than": "Greater than",
@@ -1178,6 +1180,9 @@
   "duplicated_stash_id": "Duplicated (Stash ID)",
   "duplicated_title": "Duplicated (Title)",
   "duration": "Duration",
+  "scene_end_time_exceeds_file_duration": "End time must not exceed the file duration",
+  "scene_end_time_must_follow_start": "End time must be greater than the start time",
+  "scene_time_must_be_non_negative": "Time must be a non-negative number",
   "effect_filters": {
     "aspect": "Aspect",
     "blue": "Blue",
